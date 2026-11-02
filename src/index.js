@@ -245,7 +245,10 @@ async function postAssignment(endpoint, token, payload, { fetchOptions } = {}) {
 	if (!parsed.id || typeof parsed.id !== 'string') {
 		throw new Error('Assignment response did not contain an id');
 	}
-	return parsed.id;
+	if (!parsed.feature || typeof parsed.feature !== 'string') {
+		throw new Error('Assignment response did not contain a feature');
+	}
+	return { id: parsed.id, feature: parsed.feature };
 }
 
 async function fetchAssignmentStatus(
@@ -283,8 +286,12 @@ async function fetchAssignmentStatus(
 	return parsed;
 }
 
-function fasitAssignmentUrl(id) {
-	return `${FASIT_UI_BASE}/assignments/${encodeURIComponent(id)}`;
+function fasitFeatureUrl(feature) {
+	return `${FASIT_UI_BASE}/features/${encodeURIComponent(feature)}`;
+}
+
+function fasitAssignmentUrl(feature, id) {
+	return `${fasitFeatureUrl(feature)}/assignments/${encodeURIComponent(id)}`;
 }
 
 async function pollAssignmentStatus(
@@ -340,6 +347,7 @@ function formatTarget(target) {
 async function main({ pollIntervalMs = POLL_INTERVAL_MS } = {}) {
 	const summaryLines = ['### Assignment created! :rocket:\n'];
 	let lastAssignmentId = null;
+	let lastFeature = null;
 	try {
 		const endpoint = readInput('endpoint');
 		if (!endpoint) throw new Error('Input "endpoint" is required');
@@ -399,10 +407,15 @@ async function main({ pollIntervalMs = POLL_INTERVAL_MS } = {}) {
 				sha,
 			});
 			console.log('JSON:', JSON.stringify(payload));
-			const id = await postAssignment(endpoint, await getToken(), payload);
+			const { id, feature } = await postAssignment(
+				endpoint,
+				await getToken(),
+				payload,
+			);
 			lastAssignmentId = id;
+			lastFeature = feature;
 			summaryLines.push(
-				`- [Assignment ${id}](${fasitAssignmentUrl(id)}) created for ${label} (wait=${wait})\n`,
+				`- [Assignment ${id}](${fasitAssignmentUrl(feature, id)}) created for ${label} (wait=${wait})\n`,
 			);
 
 			if (wait) {
@@ -417,15 +430,23 @@ async function main({ pollIntervalMs = POLL_INTERVAL_MS } = {}) {
 				summaryLines.push(`  - Reached state ${finalStatus.state}\n`);
 			}
 		}
-		summaryLines.push(`\n[All assignments](${FASIT_UI_BASE}/assignments)\n`);
+		if (lastFeature) {
+			summaryLines.push(
+				`\n[All assignments](${fasitFeatureUrl(lastFeature)}/assignments)\n`,
+			);
+		}
 		writeStepSummary(summaryLines.join(''));
 
-		console.log(`Assignment progress: ${FASIT_UI_BASE}/assignments`);
+		if (lastFeature) {
+			console.log(
+				`Assignment progress: ${fasitFeatureUrl(lastFeature)}/assignments`,
+			);
+		}
 	} catch (err) {
 		console.error(err.message);
 		if (lastAssignmentId) {
 			summaryLines.push(
-				`\n**Failed:** ${err.message}\n\n[Inspect assignment in Fasit](${fasitAssignmentUrl(lastAssignmentId)})\n`,
+				`\n**Failed:** ${err.message}\n\n[Inspect assignment in Fasit](${fasitAssignmentUrl(lastFeature, lastAssignmentId)})\n`,
 			);
 		} else {
 			summaryLines.push(`\n**Failed:** ${err.message}\n`);
@@ -452,6 +473,7 @@ module.exports = {
 	writeStepSummary,
 	formatTarget,
 	fasitAssignmentUrl,
+	fasitFeatureUrl,
 	main,
 	describeFetchError,
 	fetchWithRetry,

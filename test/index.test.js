@@ -29,6 +29,7 @@ const {
 
 const TOKEN = 'test-oidc-token-value-xyz';
 const CHART = 'oci://ghcr.io/example/myapp';
+const FEATURE = 'myapp';
 const VERSION = '1.2.3';
 const TARGET_A = { kind: 'management', tenant: 'ci' };
 const TARGET_B = { kind: 'management', tenant: 'nav' };
@@ -367,7 +368,7 @@ test('postAssignment', async (t) => {
 				req.on('end', () => {
 					capturedBody = body;
 					res.writeHead(201, { 'Content-Type': 'application/json' });
-					res.end(JSON.stringify({ id: ASSIGNMENT_ID_A }));
+					res.end(JSON.stringify({ id: ASSIGNMENT_ID_A, feature: FEATURE }));
 				});
 			});
 			t.after(() => new Promise((r) => server.close(r)));
@@ -380,12 +381,13 @@ test('postAssignment', async (t) => {
 				repo: 'fasit-deploy',
 				sha: SHA,
 			});
-			const id = await postAssignment(
+			const { id, feature } = await postAssignment(
 				`http://127.0.0.1:${port}`,
 				TOKEN,
 				payload,
 			);
 			assert.equal(id, ASSIGNMENT_ID_A);
+			assert.equal(feature, FEATURE);
 			assert.equal(capturedHeaders['authorization'], `Bearer ${TOKEN}`);
 			assert.ok(capturedHeaders['content-type'].includes('application/json'));
 			assert.deepEqual(JSON.parse(capturedBody), payload);
@@ -422,6 +424,19 @@ test('postAssignment', async (t) => {
 			/id/,
 		);
 	});
+
+	await t.test('throws when response has no feature', async () => {
+		const server = await startServer((req, res) => {
+			res.writeHead(201, { 'Content-Type': 'application/json' });
+			res.end(JSON.stringify({ id: ASSIGNMENT_ID_A }));
+		});
+		t.after(() => new Promise((r) => server.close(r)));
+		const port = server.address().port;
+		await assert.rejects(
+			() => postAssignment(`http://127.0.0.1:${port}`, TOKEN, {}),
+			/feature/,
+		);
+	});
 });
 
 test('fetchAssignmentStatus', async (t) => {
@@ -440,7 +455,7 @@ test('fetchAssignmentStatus', async (t) => {
 			ASSIGNMENT_ID_A,
 		);
 		assert.equal(status.state, 'PENDING');
-		assert.equal(capturedPath, `/github/deployment/${deployment_ID_A}`);
+		assert.equal(capturedPath, `/github/deployment/${ASSIGNMENT_ID_A}`);
 	});
 
 	await t.test('throws on 404', async () => {
@@ -828,7 +843,7 @@ function mockFasitHandler({
 				if (capturedPosts)
 					capturedPosts.push({ id, payload: JSON.parse(body) });
 				res.writeHead(201, { 'Content-Type': 'application/json' });
-				res.end(JSON.stringify({ id }));
+				res.end(JSON.stringify({ id, feature: FEATURE }));
 			});
 			return;
 		}
@@ -947,9 +962,11 @@ test('main() happy path posts once per target (no wait)', async (t) => {
 	assert.ok(summary.includes('kind: management'));
 	assert.ok(summary.includes('tenant: ci'));
 	assert.ok(summary.includes('tenant: nav'));
-	assert.ok(summary.includes('fasit.nais.io/assignments'));
+	assert.ok(summary.includes(`fasit.nais.io/features/${FEATURE}/assignments`));
 	assert.ok(
-		summary.includes(`https://fasit.nais.io/assignments/${ASSIGNMENT_ID_A}`),
+		summary.includes(
+			`https://fasit.nais.io/features/${FEATURE}/assignments/${ASSIGNMENT_ID_A}`,
+		),
 		'summary should link to fasit assignment page per assignment',
 	);
 });
@@ -1102,7 +1119,9 @@ test('main() exits non-zero when polling sees FAILED', async (t) => {
 	const summary = fs.readFileSync(tmpSummary, 'utf8');
 	assert.ok(summary.includes('**Failed:**'), 'summary should mark failure');
 	assert.ok(
-		summary.includes(`https://fasit.nais.io/assignments/${ASSIGNMENT_ID_A}`),
+		summary.includes(
+			`https://fasit.nais.io/features/${FEATURE}/assignments/${ASSIGNMENT_ID_A}`,
+		),
 		'summary should link to fasit assignment page on failure',
 	);
 });
