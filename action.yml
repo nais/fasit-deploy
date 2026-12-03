@@ -4,7 +4,7 @@ inputs:
   endpoint:
     description: "Fasit endpoint to deploy to"
     required: true
-    default: "https://fasit-deploy.nais.io"
+    default: "https://fasit-api.nais.io"
   chart:
     description: "OCI chart URI"
     required: true
