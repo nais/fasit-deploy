@@ -166,11 +166,19 @@ function resolveTimeoutMinutes(raw) {
 	return n;
 }
 
-async function fetchOidcToken(requestUrl, requestToken, { fetchOptions } = {}) {
+async function fetchOidcToken(
+	requestUrl,
+	requestToken,
+	{ audience, fetchOptions } = {},
+) {
+	const url = new URL(requestUrl);
+	if (audience) {
+		url.searchParams.set('audience', audience);
+	}
 	const response = await fetchWithRetry(
 		'OIDC token request',
 		() =>
-			fetch(requestUrl, {
+			fetch(url.toString(), {
 				headers: { Authorization: `bearer ${requestToken}` },
 			}),
 		fetchOptions,
@@ -220,7 +228,7 @@ async function postAssignment(endpoint, token, payload, { fetchOptions } = {}) {
 	const response = await fetchWithRetry(
 		'assignment request',
 		() =>
-			fetch(`${endpoint}/github/deployment`, {
+			fetch(`${endpoint}/api/v1/assignments`, {
 				method: 'POST',
 				headers: {
 					Authorization: `Bearer ${token}`,
@@ -260,7 +268,7 @@ async function fetchAssignmentStatus(
 	const response = await fetchWithRetry(
 		`Status request for ${id}`,
 		() =>
-			fetch(`${endpoint}/github/deployment/${encodeURIComponent(id)}`, {
+			fetch(`${endpoint}/api/v1/assignments/${encodeURIComponent(id)}`, {
 				headers: { Authorization: `Bearer ${token}` },
 			}),
 		fetchOptions,
@@ -349,7 +357,7 @@ async function main({ pollIntervalMs = POLL_INTERVAL_MS } = {}) {
 	let lastAssignmentId = null;
 	let lastFeature = null;
 	try {
-		const endpoint = readInput('endpoint');
+		const endpoint = readInput('endpoint').trim().replace(/\/+$/, '');
 		if (!endpoint) throw new Error('Input "endpoint" is required');
 
 		const chart = readInput('chart').trim();
@@ -388,7 +396,9 @@ async function main({ pollIntervalMs = POLL_INTERVAL_MS } = {}) {
 						? 'initial fetch'
 						: 'expiring soon';
 				console.log(`Getting token from Github (${reason})`);
-				cachedToken = await fetchOidcToken(oidcUrl, oidcToken);
+				cachedToken = await fetchOidcToken(oidcUrl, oidcToken, {
+					audience: endpoint,
+				});
 				cachedExpiry = parseJwtExpiry(cachedToken);
 			}
 			return cachedToken;

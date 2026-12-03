@@ -278,19 +278,26 @@ test('resolveTimeoutMinutes', async (t) => {
 test('fetchOidcToken', async (t) => {
 	await t.test('returns token on success and checks auth header', async () => {
 		let receivedAuth;
+		let receivedUrl;
 		const server = await startServer((req, res) => {
 			receivedAuth = req.headers['authorization'];
+			receivedUrl = req.url;
 			res.writeHead(200, { 'Content-Type': 'application/json' });
 			res.end(JSON.stringify({ value: TOKEN }));
 		});
 		t.after(() => new Promise((r) => server.close(r)));
 		const port = server.address().port;
 		const result = await fetchOidcToken(
-			`http://127.0.0.1:${port}`,
+			`http://127.0.0.1:${port}?api-version=2.0`,
 			'test-request-token',
+			{ audience: 'https://fasit-api.nais.io' },
 		);
 		assert.equal(result, TOKEN);
 		assert.equal(receivedAuth, 'bearer test-request-token');
+		assert.equal(
+			receivedUrl,
+			'/?api-version=2.0&audience=https%3A%2F%2Ffasit-api.nais.io',
+		);
 	});
 
 	await t.test('throws on 401 without leaking request token', async () => {
@@ -358,9 +365,10 @@ test('postAssignment', async (t) => {
 	await t.test(
 		'sends correct headers and body, returns id from response',
 		async () => {
-			let capturedHeaders, capturedBody;
+			let capturedHeaders, capturedBody, capturedPath;
 			const server = await startServer((req, res) => {
 				capturedHeaders = req.headers;
+				capturedPath = req.url;
 				let body = '';
 				req.on('data', (d) => {
 					body += d;
@@ -388,6 +396,7 @@ test('postAssignment', async (t) => {
 			);
 			assert.equal(id, ASSIGNMENT_ID_A);
 			assert.equal(feature, FEATURE);
+			assert.equal(capturedPath, '/api/v1/assignments');
 			assert.equal(capturedHeaders['authorization'], `Bearer ${TOKEN}`);
 			assert.ok(capturedHeaders['content-type'].includes('application/json'));
 			assert.deepEqual(JSON.parse(capturedBody), payload);
@@ -455,7 +464,7 @@ test('fetchAssignmentStatus', async (t) => {
 			ASSIGNMENT_ID_A,
 		);
 		assert.equal(status.state, 'PENDING');
-		assert.equal(capturedPath, `/github/deployment/${ASSIGNMENT_ID_A}`);
+		assert.equal(capturedPath, `/api/v1/assignments/${ASSIGNMENT_ID_A}`);
 	});
 
 	await t.test('throws on 404', async () => {
