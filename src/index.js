@@ -166,6 +166,37 @@ function resolveTimeoutMinutes(raw) {
 	return n;
 }
 
+const DURATION_UNIT_MS = {
+	ns: 1e-6,
+	us: 1e-3,
+	µs: 1e-3,
+	ms: 1,
+	s: 1000,
+	m: 60000,
+	h: 3600000,
+};
+
+// resolveTTL validates a Go duration string (e.g. "24h", "1h30m") and returns
+// it trimmed, or '' when unset. The server re-parses it; this check only
+// exists to fail fast on typos.
+function resolveTTL(raw) {
+	const trimmed = (raw || '').trim();
+	if (trimmed === '') return '';
+	if (!/^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/.test(trimmed)) {
+		throw new Error(
+			`Input "ttl" must be a Go duration (e.g. "24h"), got "${raw}"`,
+		);
+	}
+	let totalMs = 0;
+	for (const match of trimmed.matchAll(/(\d+(\.\d+)?)(ns|us|µs|ms|s|m|h)/g)) {
+		totalMs += Number(match[1]) * DURATION_UNIT_MS[match[3]];
+	}
+	if (totalMs <= 0) {
+		throw new Error(`Input "ttl" must be positive, got "${raw}"`);
+	}
+	return trimmed;
+}
+
 async function fetchOidcToken(
 	requestUrl,
 	requestToken,
@@ -215,13 +246,15 @@ function parseJwtExpiry(token) {
 	}
 }
 
-function buildPayload({ chart, version, target, owner, repo, sha }) {
-	return {
+function buildPayload({ chart, version, target, owner, repo, sha, ttl }) {
+	const payload = {
 		target: target,
 		chart: chart,
 		version: version,
 		ref: { owner: owner, repo: repo, ref: sha },
 	};
+	if (ttl) payload.ttl = ttl;
+	return payload;
 }
 
 async function postAssignment(endpoint, token, payload, { fetchOptions } = {}) {
@@ -375,6 +408,7 @@ async function main({ pollIntervalMs = POLL_INTERVAL_MS } = {}) {
 		);
 		const timeoutMinutes = resolveTimeoutMinutes(readInput('timeout-minutes'));
 		const timeoutMs = timeoutMinutes * 60 * 1000;
+		const ttl = resolveTTL(readInput('ttl'));
 
 		const repository = requireEnv('GITHUB_REPOSITORY');
 		const owner = requireEnv('GITHUB_REPOSITORY_OWNER');
@@ -408,7 +442,9 @@ async function main({ pollIntervalMs = POLL_INTERVAL_MS } = {}) {
 		for (let i = 0; i < targets.length; i++) {
 			const { target, wait } = targets[i];
 			const label = formatTarget(target);
-			console.log(`Deploying to ${label} (wait=${wait})`);
+			console.log(
+				`Deploying to ${label} (wait=${wait}${ttl ? `, ttl=${ttl}` : ''})`,
+			);
 			const payload = buildPayload({
 				chart,
 				version,
@@ -416,6 +452,7 @@ async function main({ pollIntervalMs = POLL_INTERVAL_MS } = {}) {
 				owner,
 				repo,
 				sha,
+				ttl,
 			});
 			console.log('JSON:', JSON.stringify(payload));
 			const { id, feature } = await postAssignment(
@@ -481,6 +518,7 @@ module.exports = {
 	resolveTargets,
 	validateEntry,
 	resolveTimeoutMinutes,
+	resolveTTL,
 	fetchOidcToken,
 	parseJwtExpiry,
 	buildPayload,

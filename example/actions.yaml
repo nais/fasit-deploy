@@ -6,6 +6,9 @@ steps:
       # Optional: how long to wait per `wait: true` target before failing.
       # Default: 10. Hardcoded poll interval: 10s.
       timeout-minutes: 10
+      # Optional: automatically deactivate the assignment after this Go
+      # duration, e.g. "24h". Empty (default) means it never expires.
+      ttl: '24h'
       # EITHER:
       targets-file: ./targets.json
       # OR:

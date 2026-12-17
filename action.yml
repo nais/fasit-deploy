@@ -23,6 +23,10 @@ inputs:
     description: "Maximum time in minutes to wait for each deployment with wait=true to reach a terminal state. Defaults to 10."
     required: false
     default: "10"
+  ttl:
+    description: "Optional Go duration (e.g. \"24h\") after which the assignment is automatically deactivated. Empty means the assignment never expires."
+    required: false
+    default: ""
 runs:
   using: "node24"
   main: "src/index.js"

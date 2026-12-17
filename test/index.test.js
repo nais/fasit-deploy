@@ -14,6 +14,7 @@ const {
 	resolveTargets,
 	validateEntry,
 	resolveTimeoutMinutes,
+	resolveTTL,
 	fetchOidcToken,
 	parseJwtExpiry,
 	buildPayload,
@@ -256,6 +257,30 @@ test('buildPayload omits ci field', () => {
 	assert.equal(result.ci, undefined);
 });
 
+test('buildPayload includes ttl only when set', () => {
+	const without = buildPayload({
+		chart: CHART,
+		version: VERSION,
+		target: TARGET_A,
+		owner: OWNER,
+		repo: 'fasit-deploy',
+		sha: SHA,
+	});
+	assert.equal(without.ttl, undefined);
+	assert.ok(!('ttl' in without), 'ttl key must be absent when unset');
+
+	const withTtl = buildPayload({
+		chart: CHART,
+		version: VERSION,
+		target: TARGET_A,
+		owner: OWNER,
+		repo: 'fasit-deploy',
+		sha: SHA,
+		ttl: '24h',
+	});
+	assert.equal(withTtl.ttl, '24h');
+});
+
 test('resolveTimeoutMinutes', async (t) => {
 	await t.test('defaults to 10 when empty', () => {
 		assert.equal(resolveTimeoutMinutes(''), 10);
@@ -272,6 +297,29 @@ test('resolveTimeoutMinutes', async (t) => {
 	await t.test('rejects zero and negative', () => {
 		assert.throws(() => resolveTimeoutMinutes('0'), /positive number/);
 		assert.throws(() => resolveTimeoutMinutes('-5'), /positive number/);
+	});
+});
+
+test('resolveTTL', async (t) => {
+	await t.test('returns empty string when unset', () => {
+		assert.equal(resolveTTL(''), '');
+		assert.equal(resolveTTL('   '), '');
+	});
+	await t.test('accepts Go durations', () => {
+		assert.equal(resolveTTL('24h'), '24h');
+		assert.equal(resolveTTL('1h30m'), '1h30m');
+		assert.equal(resolveTTL(' 168h '), '168h');
+		assert.equal(resolveTTL('30m'), '30m');
+	});
+	await t.test('rejects malformed durations', () => {
+		assert.throws(() => resolveTTL('abc'), /Go duration/);
+		assert.throws(() => resolveTTL('10'), /Go duration/);
+		assert.throws(() => resolveTTL('7d'), /Go duration/);
+		assert.throws(() => resolveTTL('-5m'), /Go duration/);
+	});
+	await t.test('rejects zero', () => {
+		assert.throws(() => resolveTTL('0s'), /positive/);
+		assert.throws(() => resolveTTL('0h0m'), /positive/);
 	});
 });
 
@@ -1002,6 +1050,89 @@ test('main() happy path posts once per target (no wait)', async (t) => {
 		),
 		'summary should link to fasit assignment page per assignment',
 	);
+});
+
+test('main() passes the ttl input through to the assignment request', async (t) => {
+	let oidcServer, fasitServer;
+	const capturedPosts = [];
+	const tmpSummary = path.join(os.tmpdir(), `summary-ttl-${Date.now()}.txt`);
+	const savedEnv = {};
+	const envKeys = [
+		'INPUT_ENDPOINT',
+		'INPUT_CHART',
+		'INPUT_VERSION',
+		'INPUT_TARGETS',
+		'INPUT_TARGETS-FILE',
+		'INPUT_TTL',
+		'GITHUB_REPOSITORY',
+		'GITHUB_REPOSITORY_OWNER',
+		'GITHUB_SHA',
+		'ACTIONS_ID_TOKEN_REQUEST_TOKEN',
+		'ACTIONS_ID_TOKEN_REQUEST_URL',
+		'GITHUB_STEP_SUMMARY',
+	];
+
+	t.after(async () => {
+		for (const k of envKeys) {
+			if (savedEnv[k] === undefined) delete process.env[k];
+			else process.env[k] = savedEnv[k];
+		}
+		process.exitCode = undefined;
+		if (fs.existsSync(tmpSummary)) fs.unlinkSync(tmpSummary);
+		await new Promise((r) => oidcServer.close(r));
+		await new Promise((r) => fasitServer.close(r));
+	});
+
+	oidcServer = await startServer((req, res) => {
+		res.writeHead(200, { 'Content-Type': 'application/json' });
+		res.end(JSON.stringify({ value: TOKEN }));
+	});
+	fasitServer = await startServer(mockFasitHandler({ capturedPosts }));
+
+	for (const k of envKeys) savedEnv[k] = process.env[k];
+
+	process.env['INPUT_ENDPOINT'] =
+		`http://127.0.0.1:${fasitServer.address().port}`;
+	process.env['INPUT_CHART'] = CHART;
+	process.env['INPUT_VERSION'] = VERSION;
+	process.env['INPUT_TARGETS'] = TARGETS_NO_WAIT_JSON;
+	process.env['INPUT_TTL'] = '24h';
+	delete process.env['INPUT_TARGETS-FILE'];
+	process.env['GITHUB_REPOSITORY'] = REPO_FULL;
+	process.env['GITHUB_REPOSITORY_OWNER'] = OWNER;
+	process.env['GITHUB_SHA'] = SHA;
+	process.env['ACTIONS_ID_TOKEN_REQUEST_TOKEN'] = 'test-request-token';
+	process.env['ACTIONS_ID_TOKEN_REQUEST_URL'] =
+		`http://127.0.0.1:${oidcServer.address().port}`;
+	process.env['GITHUB_STEP_SUMMARY'] = tmpSummary;
+
+	const logged = [];
+	const origLog = console.log;
+	const origErr = console.error;
+	console.log = (...args) => logged.push(args.join(' '));
+	console.error = (...args) => logged.push(args.join(' '));
+
+	await main({ pollIntervalMs: 1 });
+
+	console.log = origLog;
+	console.error = origErr;
+
+	assert.ok(
+		!process.exitCode,
+		`exitCode should be 0/undefined, got ${process.exitCode}`,
+	);
+	assert.equal(capturedPosts.length, 2, 'should POST once per target');
+	for (const post of capturedPosts) {
+		assert.equal(post.payload.ttl, '24h');
+	}
+	assert.ok(
+		logged.some((entry) => entry.includes('ttl=24h')),
+		'log line should mention the ttl',
+	);
+
+	for (const entry of logged) {
+		assert.ok(!entry.includes(TOKEN), `Token leaked in log: ${entry}`);
+	}
 });
 
 test('main() polls when wait=true and resolves on DEPLOYED', async (t) => {

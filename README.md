@@ -43,13 +43,14 @@ Or read the targets from a file in the repository:
 
 ## Inputs
 
-| Input             | Required | Default | Description |
-| ----------------- | -------- | ------- | ----------- |
-| `chart`           | yes      |         | OCI URL to the feature chart, e.g. `oci://europe-north1-docker.pkg.dev/nais-io/nais/feature/myfeature`. |
-| `version`         | yes      |         | Chart version to deploy. |
-| `targets`         | one of   |         | Inline JSON array of `{target, wait}` entries. |
+| Input             | Required | Default | Description                                                                                                                |
+|-------------------|----------|---------|----------------------------------------------------------------------------------------------------------------------------|
+| `chart`           | yes      |         | OCI URL to the feature chart, e.g. `oci://europe-north1-docker.pkg.dev/nais-io/nais/feature/myfeature`.                    |
+| `version`         | yes      |         | Chart version to deploy.                                                                                                   |
+| `targets`         | one of   |         | Inline JSON array of `{target, wait}` entries.                                                                             |
 | `targets-file`    | one of   |         | Path to a JSON file containing the same array. Resolved relative to the workspace, so `actions/checkout` has to run first. |
-| `timeout-minutes` | no       | `10`    | Per-target wait timeout. Only relevant for entries with `wait: true`. |
+| `timeout-minutes` | no       | `10`    | Per-target wait timeout. Only relevant for entries with `wait: true`.                                                      |
+| `ttl`             | no       |         | Go duration (e.g. `"24h"`) after which the assignment is automatically deactivated. Useful for temporary test deployments. |
 
 ### Target entries
 
