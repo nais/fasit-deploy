@@ -534,6 +534,7 @@ test('pollAssignmentStatus', async (t) => {
 			`http://127.0.0.1:${port}`,
 			async () => TOKEN,
 			ASSIGNMENT_ID_A,
+			FEATURE,
 			{ timeoutMs: 5_000, intervalMs: 1 },
 		);
 		assert.equal(result.state, 'DEPLOYED');
@@ -550,6 +551,7 @@ test('pollAssignmentStatus', async (t) => {
 			`http://127.0.0.1:${port}`,
 			async () => TOKEN,
 			ASSIGNMENT_ID_A,
+			FEATURE,
 			{ timeoutMs: 5_000, intervalMs: 1 },
 		);
 		assert.equal(result.state, 'DISABLED');
@@ -568,9 +570,19 @@ test('pollAssignmentStatus', async (t) => {
 					`http://127.0.0.1:${port}`,
 					async () => TOKEN,
 					ASSIGNMENT_ID_A,
+					FEATURE,
 					{ timeoutMs: 5_000, intervalMs: 1 },
 				),
-			/failed.*FAILED/,
+			(err) => {
+				assert.match(err.message, /failed.*FAILED/);
+				assert.ok(
+					err.message.endsWith(
+						`https://fasit.nais.io/features/${FEATURE}/assignments/${ASSIGNMENT_ID_A}`,
+					),
+					`expected details URL in: ${err.message}`,
+				);
+				return true;
+			},
 		);
 	});
 
@@ -589,6 +601,7 @@ test('pollAssignmentStatus', async (t) => {
 			`http://127.0.0.1:${port}`,
 			async () => TOKEN,
 			ASSIGNMENT_ID_A,
+			FEATURE,
 			{ timeoutMs: 5_000, intervalMs: 1 },
 		);
 		assert.equal(result.state, 'DEPLOYED');
@@ -608,9 +621,19 @@ test('pollAssignmentStatus', async (t) => {
 					`http://127.0.0.1:${port}`,
 					async () => TOKEN,
 					ASSIGNMENT_ID_A,
+					FEATURE,
 					{ timeoutMs: 50, intervalMs: 30 },
 				),
-			/Timed out.*PENDING/,
+			(err) => {
+				assert.match(err.message, /Timed out.*PENDING/);
+				assert.ok(
+					err.message.endsWith(
+						`https://fasit.nais.io/features/${FEATURE}/assignments/${ASSIGNMENT_ID_A}`,
+					),
+					`expected details URL in: ${err.message}`,
+				);
+				return true;
+			},
 		);
 	});
 
@@ -639,6 +662,7 @@ test('pollAssignmentStatus', async (t) => {
 			`http://127.0.0.1:${port}`,
 			getToken,
 			ASSIGNMENT_ID_A,
+			FEATURE,
 			{ timeoutMs: 5_000, intervalMs: 1 },
 		);
 		assert.equal(result.state, 'DEPLOYED');

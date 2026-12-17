@@ -306,6 +306,7 @@ async function pollAssignmentStatus(
 	endpoint,
 	getToken,
 	id,
+	feature,
 	{ timeoutMs, intervalMs = POLL_INTERVAL_MS, log = () => {} } = {},
 ) {
 	const deadline = Date.now() + timeoutMs;
@@ -325,7 +326,7 @@ async function pollAssignmentStatus(
 		log(`Assignment ${id} state: ${status.state}`);
 		if (TERMINAL_FAILURE_STATES.has(status.state)) {
 			throw new Error(
-				`Assignment ${id} failed with state ${status.state} (details: ${fasitAssignmentUrl(id)})`,
+				`Assignment ${id} failed with state ${status.state}, details: ${fasitAssignmentUrl(feature, id)}`,
 			);
 		}
 		if (TERMINAL_SUCCESS_STATES.has(status.state)) {
@@ -333,7 +334,7 @@ async function pollAssignmentStatus(
 		}
 		if (Date.now() + intervalMs >= deadline) {
 			throw new Error(
-				`Timed out waiting for deployment ${id} to finish (last state: ${status.state}, details: ${fasitAssignmentUrl(id)})`,
+				`Timed out waiting for deployment ${id} to finish, last state: ${status.state}, details: ${fasitAssignmentUrl(feature, id)}`,
 			);
 		}
 		await sleep(intervalMs);
@@ -432,11 +433,17 @@ async function main({ pollIntervalMs = POLL_INTERVAL_MS } = {}) {
 				console.log(
 					`Waiting for assignment ${id} (timeout ${timeoutMinutes}m)`,
 				);
-				const finalStatus = await pollAssignmentStatus(endpoint, getToken, id, {
-					timeoutMs,
-					intervalMs: pollIntervalMs,
-					log: (msg) => console.log(msg),
-				});
+				const finalStatus = await pollAssignmentStatus(
+					endpoint,
+					getToken,
+					id,
+					feature,
+					{
+						timeoutMs,
+						intervalMs: pollIntervalMs,
+						log: (msg) => console.log(msg),
+					},
+				);
 				summaryLines.push(`  - Reached state ${finalStatus.state}\n`);
 			}
 		}
